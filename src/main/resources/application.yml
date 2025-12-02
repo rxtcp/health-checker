@@ -1,0 +1,133 @@
+# =============================================================================
+# Application configuration for the health_checker service
+# =============================================================================
+
+server:
+  # HTTP port for the main application server
+  port: 8080
+
+spring:
+  application:
+    # Logical application name (also reused in DB schema and metrics tags)
+    name: health_checker
+  jackson:
+    # Default JSON time zone; delegated to health-checker.time-zone
+    time-zone: ${health-checker.time-zone}
+  datasource:
+    # Primary JDBC connection settings (typically provided via environment)
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      # HikariCP pool used by the application DataSource
+      pool-name: application-hikari-pool
+      maximum-pool-size: 20
+      minimum-idle: 10
+  jpa:
+    hibernate:
+      # Schema is managed by Flyway; DDL generation is disabled
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          # Time zone used by Hibernate JDBC layer
+          time_zone: ${health-checker.time-zone}
+        # Default schema for Hibernate entities
+        default_schema: ${spring.application.name}
+    # Hibernate dialect for PostgreSQL
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    # Enable Flyway migrations
+    enabled: true
+    # Locations of versioned migrations and callbacks
+    locations: classpath:db/migration,classpath:db/callbacks
+    # Default schema for Flyway-managed objects
+    default-schema: ${spring.application.name}
+    # Prevent destructive clean operations in production
+    create-schemas: true
+    clean-disabled: true
+  batch:
+    job:
+      # Disable automatic batch job startup; jobs are triggered explicitly
+      enabled: false
+    jdbc:
+      # Batch metadata tables are created by migrations, not automatically
+      initialize-schema: never
+      # Prefix for Spring Batch meta-tables
+      table-prefix: ${spring.application.name}.BATCH_
+
+logging:
+  level:
+    # Default logging level
+    root: INFO
+    # Application package logging
+    io.github.rxtcp.healthchecker: INFO
+    # Spring Batch logging
+    org.springframework.batch: INFO
+    # Hibernate SQL and bind parameter logging
+    org.hibernate.SQL: WARN
+    org.hibernate.orm.jdbc.bind: WARN
+
+management:
+  server:
+    # Port for actuator/management endpoints
+    port: 9090
+  endpoints:
+    web:
+      exposure:
+        # Expose only Prometheus metrics, health and info endpoints over HTTP
+        include: prometheus,health,info
+      # Base path for management endpoints
+      base-path: /
+      # Path mapping for Prometheus endpoint
+      path-mapping:
+        prometheus: actuator_prometheus
+  endpoint:
+    health:
+      # Always show health details and component tree
+      show-details: always
+      show-components: always
+      cache:
+        # Health response cache TTL
+        time-to-live: 1s
+  metrics:
+    tags:
+      # Common application tag for all exported metrics
+      application: ${spring.application.name}
+
+health-checker:
+  # Default time zone for scheduling, DB and JSON serialization
+  time-zone: Asia/Barnaul
+  controller:
+    check-execution:
+      # Enable/disable REST controller for manual check execution
+      enabled: true
+  flyway:
+    hikari:
+      # Dedicated HikariCP pool for Flyway migrations
+      pool-name: flyway-hikari-pool
+      maximum-pool-size: 3
+      minimum-idle: 0
+  batch:
+    job-launcher:
+      # Async job launcher configuration (see JobLauncherProps)
+      virtual-threads-enabled: ${HEALTH_CHECK_JOB_LAUNCHER_VIRTUAL_THREADS_ENABLED:true}
+      thread-name-prefix: ${HEALTH_CHECK_JOB_LAUNCHER_THREAD_NAME_PREFIX:job-launcher-}
+      concurrency-limit: ${HEALTH_CHECK_JOB_LAUNCHER_CONCURRENCY_LIMIT:20}
+    jobs:
+      health-check-job:
+        worker-step:
+          # Worker step task executor configuration (see HealthCheckJobProps.WorkerStepProps)
+          virtual-threads-enabled: ${HEALTH_CHECK_WORKER_STEP_VIRTUAL_THREADS_ENABLED:true}
+          thread-name-prefix: ${HEALTH_CHECK_WORKER_STEP_THREAD_NAME_PREFIX:check-worker-}
+          concurrency-limit: ${HEALTH_CHECK_WORKER_STEP_CONCURRENCY_LIMIT:20}
+        schedule:
+          # Enable/disable scheduled execution of the health-check job
+          enabled: ${HEALTH_CHECK_JOB_SCHEDULE_ENABLED:true}
+          # Cron schedule for HealthCheckerScheduler.tick()
+          cron: "${HEALTH_CHECK_JOB_SCHEDULE_CRON:0/30 * * * * *}"
+          # Time zone used by the scheduler
+          time-zone: ${health-checker.time-zone}
+          # Size of the logical scheduling window (seconds) for idempotent job parameters
+          window-seconds: ${HEALTH_CHECK_JOB_SCHEDULE_WINDOW_SECONDS:30}
